@@ -2,7 +2,7 @@
 Spawns a fresh subprocess per company to avoid OOM.
 Output goes to scrape_log.txt.
 
-Usage: python scrape_from_list.py scrape_information_technology.txt [pdfs]
+Usage (from the repo root): python scripts/scraping/scrape_from_list.py data/scrape_runs/scrape_information_technology.txt [pdfs]
 """
 import os
 import subprocess

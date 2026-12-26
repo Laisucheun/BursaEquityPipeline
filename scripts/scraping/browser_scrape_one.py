@@ -1,5 +1,5 @@
 """Browser-scrape a single company. Called as subprocess to avoid OOM.
-Usage: python browser_scrape_one.py <stock_code> <pdf_dir>
+Usage (from the repo root): python scripts/scraping/browser_scrape_one.py <stock_code> <pdf_dir>
 Prints result line: FOUND|NOT_FOUND|TIMEOUT|ERROR [detail]
 """
 import json
