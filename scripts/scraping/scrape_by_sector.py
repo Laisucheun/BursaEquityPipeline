@@ -4,7 +4,7 @@ This avoids OOM by freeing memory after each company. Already-ingested
 PDFs are skipped via SHA dedup in the pipeline.
 
 Usage:
-    python scrape_by_sector.py [--sector "Consumer Staples"] [--pdf-dir pdfs]
+    python scripts/scraping/scrape_by_sector.py   # from the repo root [--sector "Consumer Staples"] [--pdf-dir pdfs]
 """
 
 import argparse

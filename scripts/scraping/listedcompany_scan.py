@@ -1,6 +1,6 @@
 """Scan listedcompany.com for remaining companies' annual reports.
 Many Malaysian companies have IR pages at {shortname}.listedcompany.com.
-Usage: python listedcompany_scan.py [pdfs_dir]
+Usage (from the repo root): python scripts/scraping/listedcompany_scan.py [pdfs_dir]
 """
 import re
 import sys
@@ -155,7 +155,7 @@ def check_listedcompany(page, shortname):
 
 def main():
     pdf_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "pdfs")
-    log_file = "listedcompany_scan_log.txt"
+    log_file = "data/scrape_runs/listedcompany_scan_log.txt"
 
     with session_scope() as s:
         has_docs = set(r[0] for r in s.execute(select(Document.company_id).distinct()).all())

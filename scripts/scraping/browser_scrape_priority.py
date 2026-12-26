@@ -1,6 +1,6 @@
 """Targeted browser scraper for high-priority large/mid cap companies.
 More aggressive: longer waits, more hops, relaxed content filter, manual URL fixes.
-Usage: python browser_scrape_priority.py
+Usage (from the repo root): python scripts/scraping/browser_scrape_priority.py
 """
 import re
 import sys
@@ -240,9 +240,9 @@ def scrape_company(page, code, name, url, pdf_dir):
 
 def main():
     pdf_dir = Path("pdfs")
-    log_file = "priority_scrape_log.txt"
+    log_file = "data/scrape_runs/priority_scrape_log.txt"
 
-    with open("scrape_priority.txt") as f:
+    with open("data/scrape_runs/scrape_priority.txt") as f:
         codes = [line.strip() for line in f if line.strip()]
 
     with session_scope() as s:
