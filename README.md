@@ -19,28 +19,52 @@ The pipeline does not parse layouts by style. It:
    (`src/bursa/mapping/llm_mapper.py`) exists for unmapped rows but the deterministic path
    handles the vast majority. The model is never shown a number and never asked to produce
    one — `assert_no_figures` enforces this at runtime.
-3. **Validates against accounting identities.** 11 rules: assets = liabilities + equity,
-   cash flow rolls forward, EPS × shares ≈ PATAMI, plus magnitude sanity checks and
-   cross-document comparative matching.
+3. **Validates against accounting identities.** 12 rules per period: assets = liabilities +
+   equity, the balance sheet foots, profit before tax reconciles to profit after tax, cash
+   flow rolls forward, EPS × shares ≈ PATAMI, the equity statement closes to the balance
+   sheet, and so on (`src/bursa/validate/rules.py`). Cross-period checks add magnitude
+   sanity, Q4 = full year − (Q1 + Q2 + Q3), equity roll-forward and cross-document
+   comparative matching.
 4. **Cross-validates against yfinance** — 6 key concepts benchmarked against Yahoo Finance
    data, classified as MATCH/CLOSE/MISMATCH/SCALE_ERROR.
 
 ## Quick start
 
+Windows (PowerShell):
+
 ```powershell
 python -m venv .venv
-.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\pip install -e ".[dev,export]"
+.venv\Scripts\activate
+```
 
-bursa init-db          # schema + 137 concepts + ~500 seed synonyms
-bursa upload report.pdf --company 1295   # full pipeline in one shot
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev,export]"
+source .venv/bin/activate
+```
+
+Then, on any platform:
+
+```bash
+bursa init-db          # schema + 137 concepts + 499 seed synonyms
+bursa company add 1295 "Public Bank Berhad"   # or: bursa company import-csv bursa_main_market.csv
+bursa upload report.pdf --company 1295        # full pipeline in one shot
 bursa serve            # API + progress dashboard at http://localhost:8000
 ```
+
+Settings come from `.env` (copy `.env.example`). With no `.env`, the database is a local
+SQLite file. Only the LLM mapper, IR-URL discovery and the morning brief call the
+Anthropic API; extraction, validation and analysis run without credentials.
 
 ## CLI Commands
 
 | Command | Description |
 |---------|-------------|
-| `bursa init-db` | Create all database tables and seed taxonomy |
+| `bursa init-db` | Migrate the schema to the latest Alembic revision and seed the concept taxonomy |
+| `bursa seed` | Insert (or top up) the 137 concepts and their seed synonyms |
 | `bursa upload <pdf> -c <CODE>` | Upload a PDF and run the full pipeline |
 | `bursa ingest [path]` | Ingest PDFs from the inbox or a path |
 | `bursa serve` | Start the FastAPI server and progress dashboard |
@@ -48,6 +72,8 @@ bursa serve            # API + progress dashboard at http://localhost:8000
 | `bursa company add/list/set-ir-url/import-csv` | Manage companies |
 | `bursa scrape annual-reports` | Crawl IR sites for annual reports |
 | `bursa scrape discover-ir-urls` | Use Claude + web search to find IR URLs |
+| `bursa scrape import-ir-urls` | Import IR URL candidates from a JSON file instead of calling the API |
+| `bursa scrape report` / `scrape prune` | Summarise a scrape run; delete ingested documents with no primary statement |
 | `bursa extract statements` | Extract IS, BS, CF, EQ from documents |
 | `bursa normalize facts` | Write Fact rows from extractions. PDF extraction runs in `--workers` processes (default: CPUs − 2, ~7x faster on 12 threads); one process writes, a commit per company. `--only-without-facts` skips companies already done |
 | `bursa normalize derive` | Derive missing facts from identities |
@@ -58,9 +84,9 @@ bursa serve            # API + progress dashboard at http://localhost:8000
 | `bursa analysis dupont` | 3- and 5-factor DuPont ROE decomposition |
 | `bursa analysis growth` | Revenue / earnings / asset CAGR (3Y, 5Y), ROE trend |
 | `bursa analysis prices` | P/E, P/B, EV/EBITDA, dividend yield at FY-end close (yfinance) |
-| `bursa peers sector NAME` / `peers CODE` | Sector medians, quartiles, percentile ranks |
+| `bursa peers sector NAME` / `peers peers CODE` / `peers sectors` | Sector medians, quartiles, percentile ranks; one company vs its peers; sector list |
 | `bursa export excel -c CODE` / `export csv -o FILE` | Analyst workbook per company / long CSV (`pip install .[export]`) |
-| `bursa db upgrade` / `db stamp` / `db check` | Alembic schema migrations |
+| `bursa db upgrade` / `downgrade` / `stamp` / `current` / `check` / `revision` | Alembic schema migrations |
 | `bursa storage migrate-to-r2` / `storage verify` | Copy local PDFs to R2 (dry run unless `--execute`) |
 | `bursa dividends history CODE` / `dividends screen` | Dividend history; consistent-payer screen |
 | `bursa fiveyear check -c CODE` | Compare facts with the report's own 5-year summary |
@@ -125,6 +151,8 @@ scrape → ingest → extract → normalize → derive → validate → benchmar
 
 ## Coverage
 
+In the author's local database (as of October 2026):
+
 - 977 companies registered, 592 with documents
 - 82.4% by market cap (RM1,599B / RM1,940B), 92.5% of large caps
 - 5-year backfill (2021–2026)
@@ -143,36 +171,62 @@ comparatives and re-extractions coexist instead of colliding.
 
 ```
 src/bursa/
-  api/               FastAPI backend (companies, upload, facts, validation, benchmark, valuation)
-  config.py          settings
-  db/                models, enums, session
+  api/               FastAPI backend (companies, upload, facts, validation, benchmark, valuation,
+                     analysis, peers, dividends, five-year check, results feed, concept review)
+    static/          progress dashboard served at /
+  config.py          settings (.env)
+  cli.py             Typer CLI
+  hygiene.py         read-only data-quality decision list
+  db/                models, enums, session, Alembic migrations
   storage/           local + Cloudflare R2 behind one interface
+  scrapers/          IR website crawler, content filter, robots.txt compliance
   extract/
     classify.py      page classification (IS, BS, CF, EQ headings)
     layout.py        cells + bounding boxes via right-edge clustering
     page_scoring.py  two-layer page selection (keywords + numeric density)
     statement_extract.py  full extraction orchestration
+    eps_note.py      share count from the EPS note
+    five_year.py     the report's own 5-year summary page
+    ocr.py           OCR fallback for scanned pages (not yet verified on a real scan)
   mapping/
     taxonomy.py      137 canonical concepts with seed synonyms
     synonyms.py      label normalisation + deterministic synonym lookup
     llm_mapper.py    LLM classifier (labels in, concepts out, never sees figures)
   normalize/         numbers, scale, fiscal calendar
-  validate/
-    rules.py         11 accounting-identity rules
-    comparative.py   cross-document consistency (restatement detection)
   pipeline/          ingest, normalize, derive, validate stages
+  validate/
+    rules.py         12 per-period accounting-identity rules + cross-period checks
+    comparative.py   cross-document consistency (restatement detection)
+    five_year_check.py  facts vs the 5-year summary page
   benchmark/         yfinance cross-validation
   valuation/         FCFF, FCFE, EBITDA, EV computation
-  analysis/          annual fact selection, DuPont, growth, market-price ratios
-  scrapers/          IR website crawler, content filter, robots.txt compliance
-  cli.py             Typer CLI
-tests/               464 tests
+  analysis/          annual fact selection, DuPont, growth, market-price ratios, peers,
+                     dividends, results feed
+  export/            Excel workbook per company, long CSV
+  briefs/            daily morning brief: schema, generator, research instructions
+frontend/            React + Vite UI (see frontend/README.md)
+tests/               478 tests
+scripts/
+  export_cache.py    dump facts + validation results to a pickle for quick analysis
+  scraping/          one-off batch scrapers used to build the PDF library (run from the repo root)
+data/scrape_runs/    company lists, logs and IR-URL candidates from those scrape batches
+docs/HANDOFF.md      development log: what was built and fixed, session by session
 ```
+
+Reference files kept at the repo root:
+
+| File | Used by |
+|---|---|
+| `bursa_main_market.csv` | Main Market listing (code, name, sector); `company import-csv`, `hygiene report` |
+| `Malaysia_Company_Ind_2025.xlsx` | Damodaran industry classification; the source of the sector map built into `benchmark/sectors.py` |
+| `market_cap_report.json` | Market caps from yfinance, used by `hygiene report` |
+| `manual_downloads.txt` | Companies whose reports need manual download, with market caps; dashboard and `hygiene report` |
+| `statement_extraction.json` | Output of `bursa extract statements` for 74 companies (raw rows, no PDFs) |
 
 ## Tests
 
 ```powershell
-.venv\Scripts\python -m pytest -q     # 464 tests
+.venv\Scripts\python -m pytest -q     # 478 tests  (macOS / Linux: .venv/bin/python -m pytest -q)
 ```
 
 ## Roadmap
